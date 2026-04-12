@@ -31,8 +31,8 @@ services:
       SCORECHAIN_API_KEY: ${SCORECHAIN_API_KEY}
       VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY}
       JAVA_TOOL_OPTIONS: "-Xmx512m -Xms256m"
-    expose:
-      - "8081"
+    ports:
+      - "127.0.0.1:18080:8080"
 
   frontend:
     build:
@@ -41,8 +41,8 @@ services:
     restart: unless-stopped
     depends_on:
       - backend
-    expose:
-    - "80"
+    ports:
+      - "127.0.0.1:18081:80"
 
 volumes:
   postgres_data:
