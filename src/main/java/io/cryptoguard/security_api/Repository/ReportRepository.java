@@ -7,4 +7,5 @@ import java.util.List;
 public interface ReportRepository extends JpaRepository<WalletReport, Long> {
     // Поиск всех жалоб на конкретный адрес
     List<WalletReport> findAllByAddressIgnoreCase(String address);
+    List<WalletReport> findAllByAddressIgnoreCaseOrderByCreatedAtDesc(String address);
 }

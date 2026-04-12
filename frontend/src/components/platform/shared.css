@@ -287,10 +287,114 @@
   border-color: rgba(16,185,129,0.2);
 }
 
+.verdict-review {
+  color: #f59e0b;
+  background: rgba(245,158,11,0.08);
+  border-color: rgba(245,158,11,0.2);
+}
+
 .verdict-danger {
   color: var(--danger);
   background: rgba(239,68,68,0.07);
   border-color: rgba(239,68,68,0.2);
+}
+
+.report-sections {
+  margin-top: 22px;
+}
+
+.report-sections-title {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(255,255,255,0.24);
+  margin-bottom: 12px;
+}
+
+.report-sections-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.report-section-card {
+  background: rgba(255,255,255,0.02);
+  border: 1px solid rgba(255,255,255,0.05);
+  padding: 14px;
+}
+
+.report-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.report-section-title {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--white);
+}
+
+.report-section-pill {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 3px 7px;
+  border: 1px solid rgba(255,255,255,0.08);
+  color: rgba(255,255,255,0.65);
+  background: rgba(255,255,255,0.04);
+}
+
+.report-section-pill-ok {
+  color: var(--accent2);
+  border-color: rgba(6,182,212,0.2);
+  background: rgba(6,182,212,0.08);
+}
+
+.report-section-pill-warn {
+  color: #f59e0b;
+  border-color: rgba(245,158,11,0.2);
+  background: rgba(245,158,11,0.08);
+}
+
+.report-section-pill-danger {
+  color: var(--danger);
+  border-color: rgba(239,68,68,0.2);
+  background: rgba(239,68,68,0.08);
+}
+
+.report-section-summary {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: rgba(255,255,255,0.55);
+}
+
+.report-section-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.report-section-list li {
+  font-size: 11px;
+  line-height: 1.55;
+  color: rgba(255,255,255,0.44);
+  padding-left: 14px;
+  position: relative;
+}
+
+.report-section-list li::before {
+  content: '•';
+  position: absolute;
+  left: 0;
+  color: rgba(255,255,255,0.2);
 }
 
 /* Report form */
@@ -318,6 +422,12 @@
   resize: vertical;
   min-height: 88px;
   line-height: 1.6;
+}
+
+@media (max-width: 900px) {
+  .report-sections-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .report-success {

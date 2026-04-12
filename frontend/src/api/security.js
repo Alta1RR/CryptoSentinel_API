@@ -1,27 +1,63 @@
-// ─── Chain name mapping: UI id → chainName for backend search ─────────────────
 const CHAIN_NAME_MAP = {
-  auto:     null,
+  auto: null,
   ethereum: 'Ethereum',
-  bsc:      'BNB',
-  polygon:  'Polygon',
-  solana:   'Solana',
+  bsc: 'BNB',
+  polygon: 'Polygon',
+  solana: 'Solana',
 }
 
 function detectChainByAddress(address) {
   if (address.startsWith('0x')) return 'Ethereum'
-  // Solana addresses are base58, 32–44 chars, no 0x prefix
   if (!address.startsWith('0x') && address.length >= 32 && address.length <= 44) return 'Solana'
   return 'Ethereum'
 }
 
-// ─── PUBLIC API ────────────────────────────────────────────────────────────────
+function emptySource(source) {
+  return {
+    source,
+    supported: true,
+    available: false,
+    flagged: false,
+    status: 'unavailable',
+    summary: 'Нет данных',
+    details: [],
+  }
+}
+
+function normalizeWalletReport(payload, chainName) {
+  const scorechain = payload.scorechain ?? emptySource('Scorechain AML')
+  const goplus = payload.goPlus ?? payload.goplus ?? emptySource('GoPlus')
+  const internalReports = payload.internalReports ?? emptySource('Внутренняя БД жалоб')
+
+  return {
+    raw: payload,
+    ok: true,
+    error: payload.verdict === 'ERROR',
+    safe: Boolean(payload.safe),
+    dangerous: Boolean(payload.dangerous),
+    reviewRequired: Boolean(payload.reviewRequired),
+    verdict: payload.verdict ?? null,
+    verdictSummary: payload.verdictSummary ?? '',
+    score: Number.isFinite(payload.score) ? payload.score : 0,
+    riskLevel: payload.riskLevel ?? 'UNKNOWN',
+    checkedAt: payload.checkedAt ?? null,
+    wallet: payload.target ?? '',
+    requestedNetwork: payload.requestedChainName ?? chainName,
+    network: payload.resolvedChainName ?? payload.network ?? null,
+    chainId: payload.chainId ?? null,
+    chainSymbol: payload.chainSymbol ?? null,
+    balance: payload.balance ?? { available: false, display: 'Недоступно', note: null },
+    scorechain,
+    goplus,
+    internalReports,
+    signals: Array.isArray(payload.signals) ? payload.signals : [],
+    sections: Array.isArray(payload.sections) ? payload.sections : [],
+  }
+}
 
 /**
- * Full wallet/contract audit via backend.
- * Backend aggregates: GoPlus (technical), Scorechain (AML/sanctions),
- * Moralis (balance), internal reports DB.
- *
- * Returns parsed structured result from the text report.
+ * Full wallet audit via backend.
+ * Returns structured JSON with source statuses, balance and detailed evidence.
  */
 export async function checkAddress(target, networkId = 'auto') {
   const chainName = networkId === 'auto'
@@ -29,10 +65,22 @@ export async function checkAddress(target, networkId = 'auto') {
     : (CHAIN_NAME_MAP[networkId] ?? 'Ethereum')
 
   const res = await fetch(
-    `/api/v1/check?target=${encodeURIComponent(target)}&chainName=${encodeURIComponent(chainName)}`
+    `/api/v1/check/details?target=${encodeURIComponent(target)}&chainName=${encodeURIComponent(chainName)}`
   )
-  const text = await res.text()
-  return parseWalletReport(text, chainName)
+
+  const contentType = res.headers.get('content-type') || ''
+  if (!res.ok) {
+    const body = contentType.includes('application/json')
+      ? JSON.stringify(await res.json())
+      : await res.text()
+    throw new Error(body || 'Wallet check failed')
+  }
+
+  if (contentType.includes('application/json')) {
+    return normalizeWalletReport(await res.json(), chainName)
+  }
+
+  return parseLegacyWalletReport(await res.text(), chainName)
 }
 
 /**
@@ -67,119 +115,136 @@ export async function searchChains(name) {
   return res.json()
 }
 
-// ─── Response parsers ──────────────────────────────────────────────────────────
-
-/**
- * Parses the text wallet report from SecurityAggregatorService.checkAddress().
- *
- * Expected format (from backend):
- *   🔍 ПОЛНЫЙ АУДИТ КОШЕЛЬКА: <addr>
- *   🌐 Сеть: <name>
- *   💰 Текущий баланс: <value> <symbol>
- *   ----------------------------------
- *   [🚨 ВНУТРЕННЯЯ БАЗА ЖАЛОБ: ...]
- *   ⚖️ ПРОВЕРКА ЗАКОННОСТИ (Scorechain): ...
- *   🛡️ ТЕХНИЧЕСКИЙ АНАЛИЗ (GoPlus): ...
- *   📢 ВЕРДИКТ: ⛔️ ОПАСНО! / 🟢 БЕЗОПАСНО
- */
-function parseWalletReport(text, chainName) {
-  const r = {
+function parseLegacyWalletReport(text, chainName) {
+  const legacy = {
     raw: text,
-    ok: false,       // no parse error
+    ok: false,
     safe: false,
     dangerous: false,
+    reviewRequired: false,
     error: false,
-    chainName,
-    balance: null,
-    network: null,
-    internalReports: {
-      found: false,
-      count: 0,
-      lastReason: null,
-    },
-    scorechain: {
-      available: false,
-      sanctioned: false,
-      tags: [],
-    },
-    goplus: {
-      available: false,
-      clean: false,
-      phishing: false,
-      cybercrime: false,
-      blacklist: false,
-    },
     verdict: null,
+    verdictSummary: '',
+    score: 0,
+    riskLevel: 'UNKNOWN',
+    checkedAt: new Date().toISOString(),
+    wallet: '',
+    requestedNetwork: chainName,
+    network: null,
+    balance: { available: false, display: 'Недоступно', note: null },
+    internalReports: emptySource('Внутренняя БД жалоб'),
+    scorechain: emptySource('Scorechain AML'),
+    goplus: emptySource('GoPlus'),
+    signals: [],
+    sections: [],
   }
 
-  // Critical error (starts with ❌)
   if (text.startsWith('❌')) {
-    r.error = true
-    r.verdict = text
-    return r
+    legacy.error = true
+    legacy.verdict = 'ERROR'
+    legacy.verdictSummary = text
+    return legacy
   }
 
-  r.ok = true
+  legacy.ok = true
 
-  // Balance line: 💰 Текущий баланс: 0.1234 ETH
+  const walletMatch = text.match(/КОШЕЛЬКА:\s*(.+)/)
+  if (walletMatch) legacy.wallet = walletMatch[1].trim()
+
   const balanceMatch = text.match(/💰 Текущий баланс:\s*(.+)/)
-  if (balanceMatch) r.balance = balanceMatch[1].trim()
+  if (balanceMatch) {
+    legacy.balance = {
+      available: !balanceMatch[1].includes('Недоступно'),
+      display: balanceMatch[1].trim(),
+      note: null,
+    }
+  }
 
-  // Network line: 🌐 Сеть: Ethereum
   const networkMatch = text.match(/🌐 Сеть:\s*(.+)/)
-  if (networkMatch) r.network = networkMatch[1].trim()
+  if (networkMatch) legacy.network = networkMatch[1].trim()
 
-  // Internal DB reports
-  if (text.includes('ВНУТРЕННЯЯ БАЗА ЖАЛОБ')) {
-    r.internalReports.found = true
-    const countMatch = text.match(/Найдено репортов:\s*(\d+)/)
-    if (countMatch) r.internalReports.count = parseInt(countMatch[1])
-    const reasonMatch = text.match(/Последняя причина:\s*(.+)/)
-    if (reasonMatch) r.internalReports.lastReason = reasonMatch[1].trim()
-  }
-
-  // Scorechain
-  r.scorechain.available = true
-  if (text.includes('ОБНАРУЖЕНЫ САНКЦИИ')) {
-    r.scorechain.sanctioned = true
-    const tagsMatch = text.match(/Метки:\s*(.+)/)
-    if (tagsMatch) r.scorechain.tags = tagsMatch[1].split(',').map(s => s.trim())
-  } else if (text.includes('Данные AML временно недоступны')) {
-    r.scorechain.available = false
-  }
-
-  // GoPlus
-  r.goplus.available = true
-  if (text.includes('Технических уязвимостей не найдено')) {
-    r.goplus.clean = true
-  } else if (text.includes('Найдены технические угрозы')) {
-    r.goplus.phishing  = text.includes('Фишинг 🎣')
-    r.goplus.cybercrime = text.includes('Киберпреступность 💻')
-    r.goplus.blacklist  = text.includes('Подозрительная активность ⚠️')
-  }
-
-  // Final verdict
-  if (text.includes('ОПАСНО') || text.includes('⛔')) {
-    r.dangerous = true
+  if (text.includes('Найдено жалоб') || text.includes('Найдено репортов')) {
+    legacy.internalReports = {
+      ...emptySource('Внутренняя БД жалоб'),
+      available: true,
+      flagged: true,
+      status: 'danger',
+      summary: 'Адрес найден во внутренней базе жалоб.',
+      details: [],
+    }
   } else {
-    r.safe = true
+    legacy.internalReports = {
+      ...emptySource('Внутренняя БД жалоб'),
+      available: true,
+      status: 'ok',
+      summary: 'Жалоб в базе не найдено.',
+    }
   }
 
-  r.verdict = text.includes('БЕЗОПАСНО') ? '🟢 БЕЗОПАСНО' : '⛔️ ОПАСНО'
+  if (text.includes('Санкционных ограничений не найдено')) {
+    legacy.scorechain = {
+      ...emptySource('Scorechain AML'),
+      available: true,
+      status: 'ok',
+      summary: 'Санкционных ограничений не найдено.',
+    }
+  } else if (text.includes('САНКЦИИ')) {
+    legacy.scorechain = {
+      ...emptySource('Scorechain AML'),
+      available: true,
+      flagged: true,
+      status: 'danger',
+      summary: 'Scorechain отметил риск по адресу.',
+    }
+  }
 
-  return r
+  if (text.includes('Технических угроз') || text.includes('Технических уязвимостей не найдено')) {
+    legacy.goplus = {
+      ...emptySource('GoPlus'),
+      available: true,
+      status: 'ok',
+      summary: 'Технических угроз не найдено.',
+    }
+  } else if (text.includes('Найдены технические угрозы')) {
+    legacy.goplus = {
+      ...emptySource('GoPlus'),
+      available: true,
+      flagged: true,
+      status: 'danger',
+      summary: 'Найдены технические угрозы.',
+      details: [],
+    }
+  }
+
+  if (text.includes('ОПАСНО') || text.includes('⛔')) {
+    legacy.dangerous = true
+    legacy.verdict = 'DANGEROUS'
+    legacy.verdictSummary = 'Обнаружены сигналы риска.'
+    legacy.score = 25
+    legacy.riskLevel = 'HIGH'
+  } else if (text.includes('РУЧНОЙ ПРОВЕРКИ')) {
+    legacy.reviewRequired = true
+    legacy.verdict = 'REVIEW'
+    legacy.verdictSummary = 'Часть источников недоступна.'
+    legacy.score = 60
+    legacy.riskLevel = 'MEDIUM'
+  } else {
+    legacy.safe = true
+    legacy.verdict = 'SAFE'
+    legacy.verdictSummary = 'Явные сигналы риска не обнаружены.'
+    legacy.score = 95
+    legacy.riskLevel = 'LOW'
+  }
+
+  if (legacy.dangerous) {
+    legacy.signals.push({ severity: 'high', text: 'Legacy backend вернул опасный вердикт.', source: 'system' })
+  } else if (legacy.safe) {
+    legacy.signals.push({ severity: 'low', text: 'Legacy backend не обнаружил явных угроз.', source: 'system' })
+  }
+
+  return legacy
 }
 
-/**
- * Parses the text URL report from SecurityAggregatorService.checkUrl().
- *
- * Expected format:
- *   🌐 АНАЛИЗ ССЫЛКИ: <url>
- *   🛡️ Вердикт VirusTotal:
- *   ❌ ОПАСНО! / ✅ безопасная
- *   - Вредоносных пометок: N
- *   - Подозрительных пометок: M
- */
 function parseUrlReport(text, url) {
   const r = {
     raw: text,
@@ -199,9 +264,9 @@ function parseUrlReport(text, url) {
   if (text.includes('ОПАСНО') || text.includes('❌')) {
     r.dangerous = true
     const malMatch = text.match(/Вредоносных пометок:\s*(\d+)/)
-    if (malMatch) r.malicious = parseInt(malMatch[1])
+    if (malMatch) r.malicious = parseInt(malMatch[1], 10)
     const susMatch = text.match(/Подозрительных пометок:\s*(\d+)/)
-    if (susMatch) r.suspicious = parseInt(susMatch[1])
+    if (susMatch) r.suspicious = parseInt(susMatch[1], 10)
   } else {
     r.safe = true
   }

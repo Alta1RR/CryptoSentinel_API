@@ -2,12 +2,17 @@ package io.cryptoguard.security_api.controller;
 
 import io.cryptoguard.security_api.Repository.ChainRepository;
 import io.cryptoguard.security_api.model.Chain;
+import io.cryptoguard.security_api.service.ChainCatalog;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Контроллер для работы со справочником блокчейн-сетей
@@ -33,6 +38,21 @@ public class ChainController {
      */
     @GetMapping("/search")
     public List<Chain> searchChains(@RequestParam String name) {
-        return chainRepository.findByChainNameContainingIgnoreCase(name);
+        List<Chain> dbChains = chainRepository.findByChainNameContainingIgnoreCase(name);
+        if (dbChains.isEmpty()) {
+            dbChains = chainRepository.findByChainSymbolContainingIgnoreCase(name);
+        }
+
+        List<Chain> builtinChains = ChainCatalog.searchBuiltins(name);
+        Map<String, Chain> merged = new LinkedHashMap<>();
+
+        for (Chain chain : dbChains) {
+            merged.put(chain.getChainName().toLowerCase(Locale.ROOT), chain);
+        }
+        for (Chain chain : builtinChains) {
+            merged.putIfAbsent(chain.getChainName().toLowerCase(Locale.ROOT), chain);
+        }
+
+        return new ArrayList<>(merged.values());
     }
 }

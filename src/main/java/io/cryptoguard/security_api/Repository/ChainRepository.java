@@ -6,4 +6,5 @@ import java.util.List;
 
 public interface ChainRepository extends JpaRepository<Chain, Long> {
     List<Chain> findByChainNameContainingIgnoreCase(String chainName);
+    List<Chain> findByChainSymbolContainingIgnoreCase(String chainSymbol);
 }

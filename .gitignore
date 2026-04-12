@@ -36,7 +36,7 @@ build/
 /.idea/
 /*.iml
 /src/main/resources/application.properties
-
+.codex
 
 # React / Node.js
 node_modules/

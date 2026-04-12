@@ -1,5 +1,6 @@
 package io.cryptoguard.security_api.controller;
 
+import io.cryptoguard.security_api.dto.WalletCheckResponse;
 import io.cryptoguard.security_api.model.WalletReport;
 import io.cryptoguard.security_api.service.SecurityAggregatorService;
 import org.springframework.web.bind.annotation.*;
@@ -33,6 +34,19 @@ public class SecurityController {
     @GetMapping("/check")
     public String check(@RequestParam String target, @RequestParam String chainName) {
         return goPlusService.checkAddress(target, chainName);
+    }
+
+    /**
+     * Структурированная версия комплексной проверки для фронтенда.
+     * Возвращает JSON с балансом, статусами источников, сигналами риска и итоговым вердиктом.
+     *
+     * @param target    Адрес кошелька
+     * @param chainName Название сети для поиска ID в справочнике
+     * @return Полный структурированный отчет
+     */
+    @GetMapping("/check/details")
+    public WalletCheckResponse checkDetails(@RequestParam String target, @RequestParam String chainName) {
+        return goPlusService.checkAddressDetails(target, chainName);
     }
 
     /**
