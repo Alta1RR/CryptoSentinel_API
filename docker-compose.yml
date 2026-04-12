@@ -24,9 +24,9 @@ services:
       db:
         condition: service_healthy
     environment:
-      DB_URL: jdbc:postgresql://db:5432/security_db
-      DB_USERNAME: postgres
-      DB_PASSWORD: ${DB_PASSWORD}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/security_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD}
       MORALIS_API_KEY: ${MORALIS_API_KEY}
       SCORECHAIN_API_KEY: ${SCORECHAIN_API_KEY}
       VIRUSTOTAL_API_KEY: ${VIRUSTOTAL_API_KEY}
