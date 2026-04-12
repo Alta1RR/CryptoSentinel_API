@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.cache.annotation.Caching;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -144,8 +145,13 @@ public class SecurityAggregatorService {
             @CacheEvict(value = "walletChecks", allEntries = true),
             @CacheEvict(value = "walletCheckDetails", allEntries = true)
     })
-    public void addReport(WalletReport report) {
-        reportRepository.save(report);
+    public boolean addReport(WalletReport report) {
+        try {
+            reportRepository.save(report);
+            return true;
+        } catch (DataAccessException ex) {
+            return false;
+        }
     }
 
     private WalletCheckResponse buildWalletCheckResponse(String target, String requestedChainName) {
@@ -186,11 +192,11 @@ public class SecurityAggregatorService {
         response.setChainId(chain.getChainId());
         response.setChainSymbol(chain.getChainSymbol());
 
-        List<WalletReport> internalReports =
-                reportRepository.findAllByAddressIgnoreCaseOrderByCreatedAtDesc(target);
+        InternalReportsFetchResult internalReportsResult = fetchInternalReports(target);
+        List<WalletReport> internalReports = internalReportsResult.reports();
 
         response.setBalance(getWalletBalance(target, chain));
-        response.setInternalReports(buildInternalReportCheck(internalReports));
+        response.setInternalReports(buildInternalReportCheck(internalReportsResult));
         response.setScorechain(callScorechain(target, chain));
         response.setGoPlus(callGoPlus(target, chain));
 
@@ -365,9 +371,19 @@ public class SecurityAggregatorService {
         }
     }
 
-    private WalletCheckResponse.SourceCheck buildInternalReportCheck(List<WalletReport> internalReports) {
+    private WalletCheckResponse.SourceCheck buildInternalReportCheck(InternalReportsFetchResult internalReportsResult) {
         WalletCheckResponse.SourceCheck source = new WalletCheckResponse.SourceCheck();
         source.setSource("Внутренняя БД жалоб");
+        List<WalletReport> internalReports = internalReportsResult.reports();
+
+        if (!internalReportsResult.available()) {
+            source.setAvailable(false);
+            source.setStatus("unavailable");
+            source.setSummary("Локальная база жалоб временно недоступна.");
+            source.getDetails().add("Таблица user_reports отсутствует или недоступна для чтения.");
+            return source;
+        }
+
         source.setAvailable(true);
 
         if (internalReports.isEmpty()) {
@@ -386,6 +402,17 @@ public class SecurityAggregatorService {
                 .forEach(source.getDetails()::add);
 
         return source;
+    }
+
+    private InternalReportsFetchResult fetchInternalReports(String target) {
+        try {
+            return new InternalReportsFetchResult(
+                    true,
+                    reportRepository.findAllByAddressIgnoreCaseOrderByCreatedAtDesc(target)
+            );
+        } catch (DataAccessException ex) {
+            return new InternalReportsFetchResult(false, List.of());
+        }
     }
 
     private WalletCheckResponse.SourceCheck callScorechain(String target, Chain chain) {
@@ -571,14 +598,18 @@ public class SecurityAggregatorService {
     private Chain resolveChain(String chainName) {
         String normalizedQuery = ChainCatalog.normalizeQuery(chainName);
 
-        List<Chain> chains = chainRepository.findByChainNameContainingIgnoreCase(normalizedQuery);
-        if (!chains.isEmpty()) {
-            return chains.get(0);
-        }
+        try {
+            List<Chain> chains = chainRepository.findByChainNameContainingIgnoreCase(normalizedQuery);
+            if (!chains.isEmpty()) {
+                return chains.get(0);
+            }
 
-        chains = chainRepository.findByChainSymbolContainingIgnoreCase(normalizedQuery);
-        if (!chains.isEmpty()) {
-            return chains.get(0);
+            chains = chainRepository.findByChainSymbolContainingIgnoreCase(normalizedQuery);
+            if (!chains.isEmpty()) {
+                return chains.get(0);
+            }
+        } catch (DataAccessException ex) {
+            return ChainCatalog.findBuiltin(chainName).orElse(null);
         }
 
         return ChainCatalog.findBuiltin(chainName).orElse(null);
@@ -835,5 +866,8 @@ public class SecurityAggregatorService {
 
     private String safeLower(String value) {
         return value == null ? "" : value.toLowerCase(Locale.ROOT);
+    }
+
+    private record InternalReportsFetchResult(boolean available, List<WalletReport> reports) {
     }
 }

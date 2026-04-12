@@ -3,6 +3,7 @@ package io.cryptoguard.security_api.controller;
 import io.cryptoguard.security_api.Repository.ChainRepository;
 import io.cryptoguard.security_api.model.Chain;
 import io.cryptoguard.security_api.service.ChainCatalog;
+import org.springframework.dao.DataAccessException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -38,9 +39,14 @@ public class ChainController {
      */
     @GetMapping("/search")
     public List<Chain> searchChains(@RequestParam String name) {
-        List<Chain> dbChains = chainRepository.findByChainNameContainingIgnoreCase(name);
-        if (dbChains.isEmpty()) {
-            dbChains = chainRepository.findByChainSymbolContainingIgnoreCase(name);
+        List<Chain> dbChains = new ArrayList<>();
+        try {
+            dbChains = chainRepository.findByChainNameContainingIgnoreCase(name);
+            if (dbChains.isEmpty()) {
+                dbChains = chainRepository.findByChainSymbolContainingIgnoreCase(name);
+            }
+        } catch (DataAccessException ex) {
+            dbChains = List.of();
         }
 
         List<Chain> builtinChains = ChainCatalog.searchBuiltins(name);

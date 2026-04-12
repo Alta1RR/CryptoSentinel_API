@@ -72,7 +72,10 @@ public class SecurityController {
      */
     @PostMapping("/report")
     public String submitReport(@RequestBody WalletReport report) {
-        goPlusService.addReport(report);
+        boolean saved = goPlusService.addReport(report);
+        if (!saved) {
+            return "⚠️ Жалоба не сохранена: локальная база user_reports недоступна или не создана.";
+        }
         return "✅ Ваша жалоба на адрес " + report.getAddress() + " успешно принята и добавлена в базу.";
     }
 }
