@@ -31,3 +31,37 @@ build/
 
 ### VS Code ###
 .vscode/
+
+/target/
+/.idea/
+/*.iml
+/src/main/resources/application.properties
+.codex
+
+# React / Node.js
+node_modules/
+dist/
+build/
+coverage/
+.npm/
+.pnpm-store/
+
+# Логи
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Кэш и временные файлы
+.eslintcache
+.parcel-cache/
+.next/
+.nuxt/
+.svelte-kit/
+vite.svg
+*.tsbuildinfo
